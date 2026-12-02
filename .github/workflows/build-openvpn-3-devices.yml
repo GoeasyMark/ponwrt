@@ -55,9 +55,8 @@ jobs:
         run: |
           git clone https://github.com/DavBfr/luci-app-openvpn-server.git package/luci-app-openvpn-server
           git -C package/luci-app-openvpn-server log -1 --format="OpenVPN Server package commit: %H (%cs)"
-          # The upstream postinst assumes it is running on a booted router.
-          # During image construction IPKG_INSTROOT is set; defer initialization
-          # to the first-boot uci-defaults script instead.
+          # Skip router-only initialization while building the image. First boot
+          # will run the equivalent initialization from /etc/uci-defaults.
           python3 - <<'PY'
           from pathlib import Path
           p = Path("package/luci-app-openvpn-server/Makefile")
@@ -69,7 +68,7 @@ jobs:
           \t/usr/bin/gen_openvpn_server_keys.sh
           endef"""
           new = """define Package/luci-app-openvpn-server/postinst
-          \tif [ -z "$$(IPKG_INSTROOT)" ]; then \\
+          \tif [ -z "$${IPKG_INSTROOT}" ]; then \\
           \t\t. /lib/functions/network.sh; \\
           \t\tuci set ovpnauth.settings.external_ip=$$(network_get_ipaddr ip wan; echo $$ip); \\
           \t\tuci commit ovpnauth; \\
@@ -77,7 +76,7 @@ jobs:
           \tfi
           endef"""
           if old not in s:
-              raise SystemExit("Could not find expected upstream OpenVPN postinst block; refusing to build with an unpatched package")
+              raise SystemExit("Expected upstream OpenVPN postinst block not found; aborting rather than building an unpatched package")
           p.write_text(s.replace(old, new))
           PY
           mkdir -p files/etc/uci-defaults
@@ -121,10 +120,9 @@ jobs:
           CONFIG_PACKAGE_openvpn-openssl=y
           CONFIG_PACKAGE_openssl-util=y
           CONFIG_PACKAGE_luci-theme-argon=y
-          CONFIG_PACKAGE_luci-app-argon-config=y
           EOF
           make defconfig
-          grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util|luci-theme-argon|luci-app-argon-config)=' .config
+          grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util|luci-theme-argon)=' .config
           grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-app-openvpn-server=y$' .config
           mkdir -p files/etc/uci-defaults
