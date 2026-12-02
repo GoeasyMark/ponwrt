@@ -55,6 +55,46 @@ jobs:
         run: |
           git clone https://github.com/DavBfr/luci-app-openvpn-server.git package/luci-app-openvpn-server
           git -C package/luci-app-openvpn-server log -1 --format="OpenVPN Server package commit: %H (%cs)"
+          # The upstream postinst assumes it is running on a booted router.
+          # During image construction IPKG_INSTROOT is set; defer initialization
+          # to the first-boot uci-defaults script instead.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("package/luci-app-openvpn-server/Makefile")
+          s = p.read_text()
+          old = """define Package/luci-app-openvpn-server/postinst
+          \t. /lib/functions/network.sh
+          \tuci set ovpnauth.settings.external_ip=$$(network_get_ipaddr ip wan;echo $$ip)
+          \tuci commit ovpnauth
+          \t/usr/bin/gen_openvpn_server_keys.sh
+          endef"""
+          new = """define Package/luci-app-openvpn-server/postinst
+          \tif [ -z "$$(IPKG_INSTROOT)" ]; then \\
+          \t\t. /lib/functions/network.sh; \\
+          \t\tuci set ovpnauth.settings.external_ip=$$(network_get_ipaddr ip wan; echo $$ip); \\
+          \t\tuci commit ovpnauth; \\
+          \t\t[ -x /usr/bin/gen_openvpn_server_keys.sh ] && /usr/bin/gen_openvpn_server_keys.sh; \\
+          \tfi
+          endef"""
+          if old not in s:
+              raise SystemExit("Could not find expected upstream OpenVPN postinst block; refusing to build with an unpatched package")
+          p.write_text(s.replace(old, new))
+          PY
+          mkdir -p files/etc/uci-defaults
+          cat > files/etc/uci-defaults/99-openvpn-server-init <<'EOF'
+          #!/bin/sh
+          . /lib/functions/network.sh
+          network_get_ipaddr wan_ip wan
+          if [ -n "$wan_ip" ]; then
+              uci set ovpnauth.settings.external_ip="$wan_ip"
+              uci commit ovpnauth
+          fi
+          if [ -x /usr/bin/gen_openvpn_server_keys.sh ]; then
+              /usr/bin/gen_openvpn_server_keys.sh
+          fi
+          exit 0
+          EOF
+          chmod 0755 files/etc/uci-defaults/99-openvpn-server-init
 
       - name: Cache downloads
         uses: actions/cache@v4
@@ -80,9 +120,22 @@ jobs:
           CONFIG_PACKAGE_luci-app-openvpn-server=y
           CONFIG_PACKAGE_openvpn-openssl=y
           CONFIG_PACKAGE_openssl-util=y
+          CONFIG_PACKAGE_luci-theme-argon=y
+          CONFIG_PACKAGE_luci-app-argon-config=y
           EOF
           make defconfig
-          grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util)=' .config
+          grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util|luci-theme-argon|luci-app-argon-config)=' .config
+          grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-openvpn-server=y$' .config
+          mkdir -p files/etc/uci-defaults
+          cat > files/etc/uci-defaults/99-set-argon-theme <<'EOF'
+          #!/bin/sh
+          uci -q set luci.main.theme='argon'
+          uci -q set luci.main.mediaurlbase='/luci-static/argon'
+          uci commit luci
+          exit 0
+          EOF
+          chmod 0755 files/etc/uci-defaults/99-set-argon-theme
 
       - name: Download sources
         run: make download -j"$(nproc)"
@@ -102,7 +155,7 @@ jobs:
       - name: Upload firmware
         uses: actions/upload-artifact@v4
         with:
-          name: ponwrt-${{ matrix.profile }}-openvpn-server
+          name: ponwrt-${{ matrix.profile }}-openvpn-argon
           path: |
             bin/targets/airoha/an7581/*
           if-no-files-found: error
