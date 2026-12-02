@@ -1,0 +1,109 @@
+name: Build AN7581 OpenVPN Server Firmware
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-openvpn-3-devices.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: an7581-openvpn-server-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - fiberhome_hg5585f-ct
+          - fiberhome_hg5585f-cu
+          - znxt_zn515xg-d
+
+    steps:
+      - name: Checkout PonWrt
+        uses: actions/checkout@v6
+
+      - name: Free build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get clean
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+
+      - name: Add OpenVPN Server LuCI package
+        run: |
+          git clone https://github.com/DavBfr/luci-app-openvpn-server.git package/luci-app-openvpn-server
+          git -C package/luci-app-openvpn-server log -1 --format="OpenVPN Server package commit: %H (%cs)"
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: dl
+          key: ponwrt-an7581-${{ matrix.profile }}-${{ hashFiles('feeds.conf.default', 'target/linux/airoha/an7581/config-6.18') }}
+          restore-keys: |
+            ponwrt-an7581-
+
+      - name: Install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure ${{ matrix.profile }}
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          cat > .config <<EOF
+          CONFIG_TARGET_airoha=y
+          CONFIG_TARGET_airoha_an7581=y
+          CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${PROFILE}=y
+          CONFIG_PACKAGE_luci-app-openvpn-server=y
+          CONFIG_PACKAGE_openvpn-openssl=y
+          CONFIG_PACKAGE_openssl-util=y
+          EOF
+          make defconfig
+          grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util)=' .config
+
+      - name: Download sources
+        run: make download -j"$(nproc)"
+
+      - name: Build firmware
+        run: make -j"$(nproc)" || make -j2 V=s
+
+      - name: Verify firmware output
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          test -d "bin/targets/airoha/an7581"
+          find bin/targets/airoha/an7581 -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort
+          find bin/targets/airoha/an7581 -maxdepth 1 -type f \\
+            \\( -name "*${PROFILE}*sysupgrade.itb" -o -name "*${PROFILE}*recovery.itb" \\) | grep .
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: ponwrt-${{ matrix.profile }}-openvpn-server
+          path: |
+            bin/targets/airoha/an7581/*
+          if-no-files-found: error
+          retention-days: 14
