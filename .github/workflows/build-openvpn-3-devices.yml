@@ -148,12 +148,21 @@ jobs:
         run: |
           test -d "bin/targets/airoha/an7581"
           find bin/targets/airoha/an7581 -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort
-          IMAGE="$(find bin/targets/airoha/an7581 -maxdepth 1 -type f \\( -name "*${PROFILE}*sysupgrade.itb" -o -name "*${PROFILE}*recovery.itb" \\) -print | head -n 1)"
-          if [ -z "$IMAGE" ]; then
-            echo "No sysupgrade/recovery ITB found for selected profile: ${PROFILE}"
-            exit 1
-          fi
-          echo "Verified image: $IMAGE"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          out = Path("bin/targets/airoha/an7581")
+          profile = os.environ["PROFILE"]
+          matches = sorted(
+              p for p in out.iterdir()
+              if p.is_file() and profile in p.name
+              and (p.name.endswith("sysupgrade.itb") or p.name.endswith("recovery.itb"))
+          )
+          if not matches:
+              raise SystemExit(f"No sysupgrade/recovery ITB found for selected profile: {profile}")
+          for image in matches:
+              print(f"Verified image: {image} ({image.stat().st_size} bytes)")
+          PY
 
       - name: Upload firmware
         uses: actions/upload-artifact@v4
