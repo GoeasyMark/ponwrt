@@ -125,7 +125,7 @@ jobs:
           make defconfig
           grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util|luci-theme-argon)=' .config
           grep -q "^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${DEVICE_CONFIG}=y$" .config || { echo "Selected device profile was dropped by make defconfig: ${PROFILE}"; exit 1; }
-          grep -q '^CONFIG_PACKAGE_luci-theme-argon=y          mkdir -p files/etc/uci-defaults
+          grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config
           cat > files/etc/uci-defaults/99-set-argon-theme <<'EOF'
           #!/bin/sh
           uci -q set luci.main.theme='argon'
