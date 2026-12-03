@@ -115,7 +115,8 @@ jobs:
           cat > .config <<EOF
           CONFIG_TARGET_airoha=y
           CONFIG_TARGET_airoha_an7581=y
-          CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${PROFILE}=y
+          DEVICE_CONFIG=${PROFILE//-/_}
+          CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${DEVICE_CONFIG}=y
           CONFIG_PACKAGE_luci-app-openvpn-server=y
           CONFIG_PACKAGE_openvpn-openssl=y
           CONFIG_PACKAGE_openssl-util=y
@@ -123,7 +124,47 @@ jobs:
           EOF
           make defconfig
           grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util|luci-theme-argon)=' .config
-          grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config
+          grep -q "^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${DEVICE_CONFIG}=y$" .config || { echo "Selected device profile was dropped by make defconfig: ${PROFILE}"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_luci-theme-argon=y
+          grep -q '^CONFIG_PACKAGE_luci-app-openvpn-server=y$' .config
+          mkdir -p files/etc/uci-defaults
+          cat > files/etc/uci-defaults/99-set-argon-theme <<'EOF'
+          #!/bin/sh
+          uci -q set luci.main.theme='argon'
+          uci -q set luci.main.mediaurlbase='/luci-static/argon'
+          uci commit luci
+          exit 0
+          EOF
+          chmod 0755 files/etc/uci-defaults/99-set-argon-theme
+
+      - name: Download sources
+        run: make download -j"$(nproc)"
+
+      - name: Build firmware
+        run: make -j"$(nproc)" || make -j2 V=s
+
+      - name: Verify firmware output
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          test -d "bin/targets/airoha/an7581"
+          find bin/targets/airoha/an7581 -maxdepth 1 -type f -printf '%f %s bytes\\n' | sort
+          IMAGE="$(find bin/targets/airoha/an7581 -maxdepth 1 -type f \\( -name "*${PROFILE}*sysupgrade.itb" -o -name "*${PROFILE}*recovery.itb" \\) -print | head -n 1)"
+          if [ -z "$IMAGE" ]; then
+            echo "No sysupgrade/recovery ITB found for selected profile: ${PROFILE}"
+            exit 1
+          fi
+          echo "Verified image: $IMAGE"
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: ponwrt-${{ matrix.profile }}-openvpn-argon
+          path: |
+            bin/targets/airoha/an7581/*
+          if-no-files-found: error
+          retention-days: 14
+ .config
           grep -q '^CONFIG_PACKAGE_luci-app-openvpn-server=y$' .config
           mkdir -p files/etc/uci-defaults
           cat > files/etc/uci-defaults/99-set-argon-theme <<'EOF'
