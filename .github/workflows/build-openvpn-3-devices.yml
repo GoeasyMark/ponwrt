@@ -113,15 +113,15 @@ jobs:
           cat > .config <<EOF
           CONFIG_TARGET_airoha=y
           CONFIG_TARGET_airoha_an7581=y
-          CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${PROFILE}=y
+          CONFIG_TARGET_airoha_an7581_DEVICE_${PROFILE}=y
           CONFIG_PACKAGE_luci-app-openvpn-server=y
           CONFIG_PACKAGE_openvpn-openssl=y
           CONFIG_PACKAGE_openssl-util=y
           CONFIG_PACKAGE_luci-theme-argon=y
           EOF
           make defconfig
-          grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util|luci-theme-argon)=' .config
-          grep -q "^CONFIG_TARGET_DEVICE_airoha_an7581_DEVICE_${PROFILE}=y$" .config || { echo "Selected device profile was dropped: ${PROFILE}"; exit 1; }
+          grep -E 'CONFIG_TARGET_airoha|CONFIG_TARGET_airoha_an7581_DEVICE_|CONFIG_PACKAGE_(luci-app-openvpn-server|openvpn-openssl|openssl-util|luci-theme-argon)=' .config
+          grep -q "^CONFIG_TARGET_airoha_an7581_DEVICE_${PROFILE}=y$" .config || { echo "Selected device profile was dropped: ${PROFILE}"; exit 1; }
           grep -q '^CONFIG_PACKAGE_luci-theme-argon=y$' .config
           grep -q '^CONFIG_PACKAGE_luci-app-openvpn-server=y$' .config
           cat > files/etc/uci-defaults/99-set-argon-theme <<'EOF'
