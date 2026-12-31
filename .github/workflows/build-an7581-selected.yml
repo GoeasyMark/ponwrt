@@ -57,15 +57,21 @@ jobs:
       - name: Update feeds
         run: ./scripts/feeds update -a
 
-      - name: Fix PON userspace Rust helper path
+      - name: Fix PON userspace Rust helper and toolchain dependencies
         run: |
           set -eux
           test -f include/rust-package.mk
+          test -f include/rust-values.mk
           find feeds/pon_userspace -type f -name Makefile -print0 | \
             xargs -0 -r sed -i \
-              's|$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|$(TOPDIR)/include/rust-package.mk|g'
+              -e 's|$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|$(TOPDIR)/include/rust-package.mk|g' \
+              -e 's|^PKG_BUILD_DEPENDS:=rust/host$|PKG_BUILD_DEPENDS:=|'
           if grep -RFn '$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk' feeds/pon_userspace; then
             echo "Unfixed PON Rust helper include path detected"
+            exit 1
+          fi
+          if grep -RFn 'PKG_BUILD_DEPENDS:=rust/host' feeds/pon_userspace; then
+            echo "Obsolete rust/host dependency detected"
             exit 1
           fi
           grep -RFn '$(TOPDIR)/include/rust-package.mk' feeds/pon_userspace
@@ -75,7 +81,7 @@ jobs:
 
       - name: Configure selected AN7581 devices
         run: |
-          printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' > .config.ci
+          printf 'CONFIG_DEVEL=y\nCONFIG_CCACHE=y\nCONFIG_RUST_TOOLCHAINOPTS=y\nCONFIG_RUST_TOOLCHAIN_PREBUILT=y\n' > .config.ci
           ./scripts/kconfig.pl + + configs/an7581.config configs/release.config .config.ci > .config
           make defconfig
           echo "===== selected device profiles ====="
