@@ -54,10 +54,24 @@ jobs:
           restore-keys: |
             ponwrt-an7581-selected-
 
-      - name: Update and install feeds
+      - name: Update feeds
+        run: ./scripts/feeds update -a
+
+      - name: Fix PON userspace Rust helper path
         run: |
-          ./scripts/feeds update -a
-          ./scripts/feeds install -a
+          set -eux
+          test -f include/rust-package.mk
+          find feeds/pon_userspace -type f -name Makefile -print0 | \
+            xargs -0 -r sed -i \
+              's|$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk|$(TOPDIR)/include/rust-package.mk|g'
+          if grep -RFn '$(TOPDIR)/feeds/packages/lang/rust/rust-package.mk' feeds/pon_userspace; then
+            echo "Unfixed PON Rust helper include path detected"
+            exit 1
+          fi
+          grep -RFn '$(TOPDIR)/include/rust-package.mk' feeds/pon_userspace
+
+      - name: Install feeds
+        run: ./scripts/feeds install -a
 
       - name: Configure selected AN7581 devices
         run: |
